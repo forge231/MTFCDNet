@@ -10,7 +10,7 @@ class Model(nn.Module):
         self.seq_len = configs.seq_len
         self.pred_len = configs.pred_len
         self.channels = configs.enc_in
-        self.encoder = nn.ModuleList()#根据 self.n_fft 列表创建多个 Encoder，每个 encoder 使用不同 n_fft
+        self.encoder = nn.ModuleList()
         self.n_fft = configs.n_fft# configs.n_fft is a list of different n_fft values
         self.encoder_list = nn.ModuleList()
         for i in self.n_fft:
@@ -19,13 +19,13 @@ class Model(nn.Module):
                                              d_model=configs.d_model,
                                              dropout = configs.dropout, 
                                              individual = configs.individual_factor))
-        self.mlp1 = nn.Linear(len(self.n_fft), 1, bias = False)#将多个频段（len(self.n_fft)）的输出合并为 1 （无偏置）
+        self.mlp1 = nn.Linear(len(self.n_fft), 1, bias = False)
         self.mlp2 = nn.Linear(len(self.n_fft), 1, bias = False)
         self.dropout = nn.Dropout(p = configs.dropout)
         self.linear1 = nn.Linear(configs.seq_len, configs.pred_len)
 
         self.ma_type = configs.ma_type
-        alpha = configs.alpha       # smoothing factor for EMA (Exponential Moving Average)
+        alpha = configs.alpha       
         beta=configs.beta
         kernel_size = configs.kernel_size
         stride = configs.stride
@@ -48,19 +48,16 @@ class Model(nn.Module):
         else:
              seasonal_init, trend_init = self.decomp(x_enc)
 
-        trend_init = trend_init.permute(0, 2, 1)# 从 (B, L, C) -> (B, C, L)
-        trend_init = trend_init.reshape(B * variation, L)# 合并 batch 与通道用于 encoder 输入
+        trend_init = trend_init.permute(0, 2, 1)# (B, L, C) -> (B, C, L)
+        trend_init = trend_init.reshape(B * variation, L)
 
         seasonal_init = seasonal_init.permute(0, 2, 1)
         seasonal_init = seasonal_init.reshape(B * variation, L)
 
-        out_seasonal = torch.zeros((B * variation, L, len(self.n_fft))).to(seasonal_init.device)# 5) 为不同频段准备输出容器：
+        out_seasonal = torch.zeros((B * variation, L, len(self.n_fft))).to(seasonal_init.device)
         out_trend = torch.zeros((B * variation, L, len(self.n_fft))).to(trend_init.device)
         for index, encoder in enumerate(self.encoder_list):
-            out_seasonal[:, :, index], out_trend[:, :, index] = encoder(seasonal_init, trend_init)
-        # 6) 遍历 encoder_list：
-        #    - 每个 encoder 接收 seasonal_init, trend_init（形状 (B*variation, L)）
-        #    - encoder 返回该频段的 (seasonal_out, trend_out)，填到对应 index 的切片    
+            out_seasonal[:, :, index], out_trend[:, :, index] = encoder(seasonal_init, trend_init) 
         if len(self.n_fft) > 1:
             out_seasonal = self.mlp1(out_seasonal).squeeze(dim = -1)
             out_trend = self.mlp2(out_trend).squeeze(dim = -1)
